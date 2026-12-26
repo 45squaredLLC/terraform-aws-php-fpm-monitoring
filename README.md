@@ -85,6 +85,8 @@ module "php_fpm_monitoring" {
 | `ship_fail2ban` | `false` | Also ship fail2ban's log to `/<prefix>/fail2ban`; alerts then name the IPs fail2ban banned on that server |
 | `fail2ban_log_path` | `/var/log/fail2ban.log` | fail2ban's log on the servers |
 | `ban_window_seconds` | `300` | How far back an alert looks for bans |
+| `pool_full_min_hits` | `1` | Post "pool full" only after this many pool-full warnings on a server within the window (1 = every hit) |
+| `pool_full_window_seconds` | `300` | The window `pool_full_min_hits` is counted over |
 | `log_retention_days` | `30` | All log groups |
 | `tags` | `{}` | |
 

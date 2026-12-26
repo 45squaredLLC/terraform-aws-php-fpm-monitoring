@@ -113,3 +113,19 @@ variable "ban_window_seconds" {
   type        = number
   default     = 300
 }
+
+variable "pool_full_min_hits" {
+  description = "Post \"pool full\" only after a server logs this many pool-full warnings within pool_full_window_seconds. 1 posts on every hit."
+  type        = number
+  default     = 1
+  validation {
+    condition     = var.pool_full_min_hits >= 1
+    error_message = "pool_full_min_hits must be at least 1."
+  }
+}
+
+variable "pool_full_window_seconds" {
+  description = "The window pool_full_min_hits is counted over."
+  type        = number
+  default     = 300
+}

@@ -253,3 +253,43 @@ def test_ban_context_off_or_failing_never_blocks_alert():
         assert "No IP was auto-banned" in n.ban_line([])
     finally:
         n.BAN_LOG_GROUP = ""
+
+
+class FakeFullLogs:
+    def __init__(self, count, boom=False):
+        self.count, self.boom, self.kw = count, boom, None
+
+    def filter_log_events(self, **kw):
+        if self.boom:
+            raise RuntimeError("throttled")
+        self.kw = kw
+        return {"events": [{"message": FULL_BORCHERS}] * self.count}
+
+
+def _sustained(min_hits, logs):
+    fake = FakeSNS()
+    n._clients["sns"], n._clients["logs"] = fake, logs
+    n._recent.clear()
+    n.POOL_FULL_MIN_HITS, n.FPM_LOG_GROUP = min_hits, "/php-fpm/error"
+    try:
+        return n.lambda_handler(_event([FULL_BORCHERS], group="/php-fpm/error"), None), fake
+    finally:
+        n.POOL_FULL_MIN_HITS = 1
+
+
+def test_pool_full_single_hit_is_held_back_when_threshold_set():
+    out, fake = _sustained(3, FakeFullLogs(1))
+    assert out == {"posted": 0, "hits": 1, "in_window": 1} and fake.sent == []
+
+
+def test_pool_full_posts_once_it_lasts():
+    logs = FakeFullLogs(4)
+    out, fake = _sustained(3, logs)
+    assert out["posted"] == 1
+    assert "happened 4 times in the last 5 min" in json.loads(fake.sent[0]["Message"])["content"]["description"]
+    assert logs.kw["logStreamNames"] == ["i-0abc"] and logs.kw["filterPattern"] == '"max_children"'
+
+
+def test_pool_full_lookup_failure_still_posts():
+    out, _ = _sustained(3, FakeFullLogs(0, boom=True))
+    assert out["posted"] == 1

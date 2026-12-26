@@ -3,6 +3,15 @@
 All notable changes to this module are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-26
+
+- `pool_full_min_hits` (default `1`) and `pool_full_window_seconds` (default `300`): "pool full"
+  posts only once a server has logged that many pool-full warnings within the window, so a
+  single moment of queueing stays quiet and a pool that stays full still alerts. The alert
+  says how many times it happened in the window. If the count lookup fails, the alert posts.
+  Above 1, the notifier role gains `logs:FilterLogEvents` on the error log group.
+- Default `1`, so existing callers see no change.
+
 ## [1.1.0] - 2026-11-16
 
 - `ship_fail2ban` (default `false`): the agent also ships fail2ban's log
