@@ -286,7 +286,10 @@ def test_pool_full_posts_once_it_lasts():
     logs = FakeFullLogs(4)
     out, fake = _sustained(3, logs)
     assert out["posted"] == 1
-    assert "happened 4 times in the last 5 min" in json.loads(fake.sent[0]["Message"])["content"]["description"]
+    assert (
+        "happened 4 times in the last 5 min"
+        in json.loads(fake.sent[0]["Message"])["content"]["description"]
+    )
     assert logs.kw["logStreamNames"] == ["i-0abc"] and logs.kw["filterPattern"] == '"max_children"'
 
 
