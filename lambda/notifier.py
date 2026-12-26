@@ -53,6 +53,11 @@ SLOW_LOG_GROUP = os.environ.get("SLOW_LOG_GROUP", "")
 FPM_LOG_GROUP = os.environ.get("FPM_LOG_GROUP", "")
 BAN_LOG_GROUP = os.environ.get("BAN_LOG_GROUP", "")
 BAN_WINDOW_SECONDS = int(os.environ.get("BAN_WINDOW_SECONDS", "300"))
+# Pool full is news only when it lasts: post once a server has logged at least
+# POOL_FULL_MIN_HITS "reached max_children" lines within POOL_FULL_WINDOW_SECONDS.
+# 1 = every hit (the v1.1 behaviour).
+POOL_FULL_MIN_HITS = int(os.environ.get("POOL_FULL_MIN_HITS", "1"))
+POOL_FULL_WINDOW_SECONDS = int(os.environ.get("POOL_FULL_WINDOW_SECONDS", "300"))
 DIGEST_HOURS = int(os.environ.get("DIGEST_HOURS", "24"))
 SERVER_NAMES: dict[str, str] = json.loads(os.environ.get("SERVER_NAMES", "{}"))
 REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -221,6 +226,24 @@ def recent_bans(stream: str, now: float) -> list[tuple[str, str]] | None:
     return [(ip, ", ".join(js)) for ip, js in jails.items()]
 
 
+def window_hits(stream: str, now: float) -> int | None:
+    """How many pool-full lines this server logged in the last POOL_FULL_WINDOW_SECONDS.
+
+    None when the lookup failed: the caller then posts, so a broken lookup is never silence."""
+    try:
+        resp = _client("logs").filter_log_events(
+            logGroupName=FPM_LOG_GROUP,
+            logStreamNames=[stream],
+            startTime=int((now - POOL_FULL_WINDOW_SECONDS) * 1000),
+            endTime=int((now + 60) * 1000),
+            filterPattern='"max_children"',
+            limit=500,
+        )
+    except Exception:  # noqa: BLE001 - fall back to posting
+        return None
+    return sum(1 for ev in resp.get("events", []) if _FULL.match(ev.get("message", "").strip()))
+
+
 def ban_line(bans: list[tuple[str, str]] | None) -> str:
     if bans is None:
         return ""
@@ -334,6 +357,13 @@ def handle_pool_full(server: str, stream: str, messages: list[str]) -> dict:
         return {"posted": 0}
     if time.time() - _recent.get((server, "pool-full", ""), 0) < QUIET_MINUTES * 60:
         return {"posted": 0, "hits": len(hits)}
+    in_window = None
+    if POOL_FULL_MIN_HITS > 1 and FPM_LOG_GROUP:
+        in_window = window_hits(stream, now)
+        if in_window is not None:
+            in_window = max(in_window, len(hits))  # the batch may not be searchable yet
+            if in_window < POOL_FULL_MIN_HITS:
+                return {"posted": 0, "hits": len(hits), "in_window": in_window}
     _recent[(server, "pool-full", "")] = time.time()
     first, last = hits[0]["ts"], hits[-1]["ts"]
     when = first if first == last else f"{first} to {last}"
@@ -342,8 +372,12 @@ def handle_pool_full(server: str, stream: str, messages: list[str]) -> dict:
     if bans:
         title += f": {len(bans)} IP{'s' if len(bans) != 1 else ''} auto-banned"
     plural = "s" if len(hits) != 1 else ""
+    lasted = ""
+    if in_window is not None:
+        mins = max(1, POOL_FULL_WINDOW_SECONDS // 60)
+        lasted = f" It has happened {in_window} times in the last {mins} min."
     body = (
-        f"Every PHP worker was busy {len(hits)} time{plural} ({when}). New requests queue "
+        f"Every PHP worker was busy {len(hits)} time{plural} ({when}).{lasted} New requests queue "
         "behind them; if it lasts, every site on the server times out and the uptime checks "
         "fail. The slow-request messages show what is holding the workers."
     )

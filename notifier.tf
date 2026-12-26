@@ -69,6 +69,12 @@ resource "aws_iam_role_policy" "notifier" {
         Action   = ["logs:FilterLogEvents"]
         Resource = [aws_cloudwatch_log_group.fail2ban[0].arn, "${aws_cloudwatch_log_group.fail2ban[0].arn}:*"]
       }] : [],
+      var.pool_full_min_hits > 1 ? [{
+        Sid      = "PoolFullWindow"
+        Effect   = "Allow"
+        Action   = ["logs:FilterLogEvents"]
+        Resource = [aws_cloudwatch_log_group.error.arn, "${aws_cloudwatch_log_group.error.arn}:*"]
+      }] : [],
       var.alert_topic_arn == null ? [] : [{
         Sid      = "Publish"
         Effect   = "Allow"
@@ -98,17 +104,19 @@ resource "aws_lambda_function" "notifier" {
 
   environment {
     variables = {
-      ALERT_TOPIC_ARN     = var.alert_topic_arn == null ? "" : var.alert_topic_arn
-      ALERT_FORMAT        = var.alert_format
-      SLACK_WEBHOOK_PARAM = var.slack_webhook_ssm_parameter == null ? "" : var.slack_webhook_ssm_parameter
-      QUIET_MINUTES       = tostring(var.quiet_minutes)
-      SLOW_SECONDS        = tostring(var.slow_seconds)
-      SLOW_LOG_GROUP      = aws_cloudwatch_log_group.slow.name
-      FPM_LOG_GROUP       = aws_cloudwatch_log_group.error.name
-      BAN_LOG_GROUP       = var.ship_fail2ban ? aws_cloudwatch_log_group.fail2ban[0].name : ""
-      BAN_WINDOW_SECONDS  = tostring(var.ban_window_seconds)
-      DIGEST_HOURS        = tostring(var.digest_hours)
-      SERVER_NAMES        = jsonencode({ for s in local.servers : s.instance_id => s.name })
+      ALERT_TOPIC_ARN          = var.alert_topic_arn == null ? "" : var.alert_topic_arn
+      ALERT_FORMAT             = var.alert_format
+      SLACK_WEBHOOK_PARAM      = var.slack_webhook_ssm_parameter == null ? "" : var.slack_webhook_ssm_parameter
+      QUIET_MINUTES            = tostring(var.quiet_minutes)
+      SLOW_SECONDS             = tostring(var.slow_seconds)
+      SLOW_LOG_GROUP           = aws_cloudwatch_log_group.slow.name
+      FPM_LOG_GROUP            = aws_cloudwatch_log_group.error.name
+      BAN_LOG_GROUP            = var.ship_fail2ban ? aws_cloudwatch_log_group.fail2ban[0].name : ""
+      BAN_WINDOW_SECONDS       = tostring(var.ban_window_seconds)
+      POOL_FULL_MIN_HITS       = tostring(var.pool_full_min_hits)
+      POOL_FULL_WINDOW_SECONDS = tostring(var.pool_full_window_seconds)
+      DIGEST_HOURS             = tostring(var.digest_hours)
+      SERVER_NAMES             = jsonencode({ for s in local.servers : s.instance_id => s.name })
     }
   }
 
